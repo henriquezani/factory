@@ -1,0 +1,46 @@
+# The default pipeline: an analyst specifies the card, a developer implements
+# it, a reviewer checks the diff and a tester runs the checks; a rejection
+# goes back to the developer, three times at most on each path. A factory
+# uses it with pipeline.extends: default and changes only what it declares.
+#
+# The analyst and the reviewer only read code: they get the card's
+# worktrees and no slot, so a card that stops at the specification never
+# starts the project's services. The tester gets the results of
+# sandbox.checks, which the factory runs before it.
+#
+# It names the columns by key (refinement, in-progress, code-review,
+# testing, needs-you, approved): the factory's board declares them.
+maxRejections: 3
+start: spec
+stages:
+    - name: spec
+      agent: analyst
+      column: refinement
+      sandbox: worktree
+      next:
+          spec: implementation
+    - name: implementation
+      agent: developer
+      column: in-progress
+      next:
+          implementation: review
+    - name: review
+      agent: reviewer
+      column: code-review
+      sandbox: worktree
+      next:
+          "review:approved": test
+          "review:rejected": implementation
+    - name: test
+      agent: tester
+      column: testing
+      checks: true
+      next:
+          "test:approved": approved
+          "test:rejected": implementation
+approved:
+    column: approved
+    marker: approved
+needsYou:
+    column: needs-you
+    marker: needs-you

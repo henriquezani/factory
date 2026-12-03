@@ -1,0 +1,11 @@
+{
+    "name": "factory",
+    "owner": { "name": "henriquezani" },
+    "plugins": [
+        {
+            "name": "factory",
+            "source": "./",
+            "description": "Software factory: agents, /factory:run, /factory:new and /factory:setup"
+        }
+    ]
+}

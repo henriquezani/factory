@@ -1,0 +1,8 @@
+# Skills of other repositories, pinned to a commit: two skills of Warp's
+# common-skills (MIT), for the analyst and the reviewer. Stage instructions say how they fit here.
+- source: github.com/warpdotdev/common-skills@8792394ff1b655e0af451b8fabb68ef0cfcbd208
+  include: [write-product-spec]
+  agents: [analyst]
+- source: github.com/warpdotdev/common-skills@8792394ff1b655e0af451b8fabb68ef0cfcbd208
+  include: [check-impl-against-spec]
+  agents: [reviewer]

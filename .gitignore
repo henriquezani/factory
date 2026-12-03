@@ -1,0 +1,5 @@
+/bin/
+/.cache/
+/internal/dashboard/web/node_modules/
+/internal/dashboard/web/dist/*
+!/internal/dashboard/web/dist/.keep

@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+/* Neutral grays only: the accent is the ink itself. */
+@theme {
+  --color-bg: light-dark(#ffffff, #111112);
+  --color-sidebar: light-dark(#f3f3f3, #19191b);
+  --color-active: light-dark(#e3e3e3, #2a2a2d);
+  --color-card: light-dark(#ffffff, #19191b);
+  --color-subtle: light-dark(#f5f5f5, #222225);
+  --color-ink: light-dark(#18181b, #ececee);
+  --color-muted: light-dark(#6e6e76, #9d9da6);
+  --color-line: light-dark(#e6e6e8, #2b2b2f);
+  --color-accent: light-dark(#18181b, #ececee);
+  --color-accent-ink: light-dark(#ffffff, #18181b);
+  --color-bad: light-dark(#c0392b, #ff6b5e);
+  --color-good: light-dark(#1e8449, #4cc57d);
+  --color-warn: light-dark(#b9770e, #f0b44c);
+}
+
+:root {
+  color-scheme: light dark;
+}
+
+/* In the base layer, so the utilities of each element win. */
+@layer base {
+  body {
+    @apply m-0 bg-bg font-sans text-sm text-ink antialiased;
+  }
+
+  a {
+    @apply text-ink underline decoration-line underline-offset-2 hover:decoration-ink;
+  }
+}

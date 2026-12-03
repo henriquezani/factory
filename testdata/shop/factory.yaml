@@ -1,0 +1,253 @@
+# The Shop factory: a board card goes through an analyst, a developer, a
+# reviewer and a tester in a sandbox of its own and comes out as a pull
+# request for the user to merge. See the README of factory for every
+# key.
+
+schemaVersion: v1
+name: shop
+description: Shop (shop e agent), do card do board ao PR pronto para o merge.
+
+board:
+    owner: acme
+    project: 1
+    statusField: Status
+    # Options of the Status field, in board order. board setup keeps the ids of
+    # existing options, so cards never lose their column.
+    columns:
+        - { key: todo, name: Todo, color: GREEN, description: Ainda não começou }
+        - { key: refinement, name: Refinement, color: BLUE, description: "Analista detalhando o card: casos de uso, critérios de aceite e casos de teste" }
+        - { key: in-progress, name: In Progress, color: YELLOW, description: "Desenvolvedor implementando, também na volta de uma rejeição" }
+        - { key: code-review, name: Code Review, color: GRAY, description: Revisor conferindo o diff contra a especificação }
+        - { key: testing, name: Testing, color: YELLOW, description: "Testador rodando lint, a suíte e os casos de teste" }
+        - { key: needs-you, name: Needs You, color: RED, description: "Parado esperando o usuário: teste em hardware, erro ou decisão" }
+        - { key: approved, name: Approved, color: ORANGE, description: "PR aberto, esperando o merge do usuário" }
+        - { key: done, name: Done, color: PURPLE, description: Merge feito }
+    labels:
+        - { name: "precisa: teste", color: d93f0b, description: "Parado esperando um teste do usuário (hardware real, conferência manual)" }
+        - { name: "precisa: decisão", color: fbca04, description: Parado esperando uma decisão do usuário }
+        - { name: "precisa: erro", color: b60205, description: Parado num erro que a fábrica não resolveu }
+        - { name: "factory:go", color: 0e8a16, description: "Pode começar: o factory watch roda o card sozinho" }
+
+repos:
+    - key: shop
+      github: acme/shop
+      path: ~/work/shop
+      base: master
+      branch: shop-{n}
+      default: true
+    - key: agent
+      github: acme/agent
+      path: ~/work/agent
+      base: master
+      branch: agent-{n}
+
+# A card of shop gets a worktree in dir and a compose project of its own.
+# Cards of the other repositories get only a worktree.
+#
+# Placeholders: {card} (issue number), {branch}, {slot}, {dir} (sandbox dir),
+# {worktree}, {main} (main checkout), {exec} (the exec prefix),
+# {port:<VAR>} and {worktree:<repo key>}. Uppercase ${VAR} is left to the shell.
+sandbox:
+    repo: shop
+    dir: ~/work/shop-sandboxes
+    slots: 2
+    # Slot s gets each port plus s × portStep; the main checkout keeps them.
+    portStep: 100
+    ports:
+        APP_PORT: 8000
+        VITE_PORT: 5173
+        REVERB_FORWARD_PORT: 8081
+        FORWARD_DB_PORT: 5432
+        MAILHOG_PORT: 8025
+        AGENT_UI_PORT: 8765
+    # Copied from the main checkout; every port above is also written to it.
+    envFile: .env
+    env:
+        COMPOSE_PROJECT_NAME: "{branch}"
+        COMPOSE_FILE: "compose.yaml:{dir}/{branch}.compose.yaml"
+        APP_URL: "http://localhost:{port:APP_PORT}"
+        VITE_REVERB_PORT: "{port:REVERB_FORWARD_PORT}"
+        # Never the bucket: a sandbox only writes to its own disk.
+        FILESYSTEM_DISK: local
+    copy: [vendor, node_modules]
+    files:
+        # Every sandbox shares the main checkout's Playwright browsers, so
+        # browser tests run without downloading Chromium again.
+        - path: "{dir}/{branch}.compose.yaml"
+          content: |
+              volumes:
+                  playwright:
+                      external: true
+                      name: shop_playwright
+    exec: docker compose exec {tty} app
+    up:
+        - docker compose up -d --wait pgsql app reverb mailhog
+        - "{exec} composer install --no-interaction --quiet"
+        - "{exec} npm install --no-audit --no-fund --silent"
+        - "{exec} php artisan migrate:fresh --seed --force --no-interaction"
+        - "{exec} php artisan wayfinder:generate --with-form --no-interaction"
+        # Vite in dev mode, as in the main checkout: browser tests rely on its SSR.
+        - docker compose up -d vite queue scheduler
+    start:
+        - docker compose up -d --wait pgsql app reverb mailhog vite queue scheduler
+    down:
+        - docker compose --profile agent down --volumes --remove-orphans
+        # Only the simulated agent's image belongs to the sandbox: shop-app
+        # is shared with the main checkout, so never --rmi.
+        - docker image rm {branch}-simulated-agent >/dev/null 2>&1 || true
+    # The factory runs these before the tester, all of them even after a
+    # failure, and gives it the results: the tester reads them instead of
+    # running the commands and waiting for the suite.
+    checks:
+        - name: banco
+          run: "{exec} php artisan migrate:fresh --seed --force --no-interaction"
+        - name: lint
+          run: "{exec} composer lint:check"
+        - name: tipos PHP
+          run: "{exec} composer types:check"
+        - name: check JS
+          run: "{exec} npm run check"
+        - name: tipos TS
+          run: "{exec} npm run types:check"
+        # About 3 minutes.
+        - name: suíte
+          run: "{exec} php artisan test --compact"
+          timeout: 15m
+    # The dashboard shows each sandbox's containers.
+    status:
+        - "docker compose ps --format '{{.Service}}  {{.State}}  {{.Status}}'"
+    show:
+        - "app       http://localhost:{port:APP_PORT} (test@example.com / password)"
+        - "vite      {port:VITE_PORT}   reverb {port:REVERB_FORWARD_PORT}   database {port:FORWARD_DB_PORT}   mailhog http://localhost:{port:MAILHOG_PORT}"
+    options:
+        agent:
+            description: also checks out agent on the card's branch and runs the simulated agent built from it
+            worktrees: [agent]
+            env:
+                AGENT_PATH: "{worktree:agent}"
+            # --no-deps: recreating app would leave Vite in the old container's network.
+            up:
+                - docker compose up -d --build --no-deps simulated-agent
+            start:
+                - docker compose up -d --no-deps simulated-agent
+            show:
+                - "agent     {worktree:agent} (local page http://localhost:{port:AGENT_UI_PORT})"
+            checks:
+                - name: agente testes
+                  run: "make -C {worktree:agent} test"
+                - name: agente lint
+                  run: "make -C {worktree:agent} lint"
+
+# factory watch starts these by itself (nothing happens while it is not
+# running): a card in Todo with factory:go starts; an approved card goes to
+# Done when its pull requests are merged, and back to the implementation
+# when /mudar is written on one. New runs stop for the day at US$ 25.
+automations:
+    - name: comecar
+      when: { label: "factory:go", column: todo }
+      do: run
+    - name: merge
+      when: { pullRequest: merged }
+      do: done
+    - name: mudancas-no-pr
+      when: { pullRequest: changes }
+      do: run
+watch:
+    maxCostPerDay: 25
+
+# The pull request opens as a draft after the implementation, so the
+# reviewer's verdict also goes to it; approval marks it ready.
+publish:
+    open: implementation
+
+# The default pipeline (analyst, developer, reviewer, tester; the third
+# rejection on a path goes to Needs You) with what Shop adds: the
+# context, each stage's instructions and the hardware tests.
+pipeline:
+    extends: default
+    context: |
+        Shop is a Laravel 13 + Inertia/React online store (repository
+        shop); agent is the Go program that connects the warehouse devices
+        to it. Follow the CLAUDE.md of every repository you touch:
+        it holds the naming, database, file storage and commit rules.
+
+        PHP, Composer and Node exist only in Docker. Run them in the card's
+        sandbox with `factory sandbox exec <card> <command>`, never on the host
+        and never in the main checkout. Go in the agent worktree runs through
+        its Makefile (`make -C <agent worktree> test` and `lint`).
+
+        Write comments in Brazilian Portuguese. Commits reference the card with
+        `Refs #<n>` (`Refs acme/shop#<n>` in agent).
+    stages:
+        - name: spec
+          instructions: |
+              Plans live in docs/<area>/PLAN.md of shop. Name test files
+              after the existing ones: tests/Feature, tests/Unit, tests/Browser
+              (Pest Browser) and Go tests in agent. A test case that
+              only the real device confirms is type `hardware`, with the
+              manual steps. Database changes edit the migration that creates
+              the table, and TestDataSeeder must cover every new table or field.
+
+              Write the acceptance criteria the way the write-product-spec skill
+              describes behavior: numbered, testable invariants that cover the
+              happy path, empty, error and loading states, permissions,
+              concurrency and what must not regress. The specification is still
+              the comment: do not write PRODUCT.md files.
+        - name: implementation
+          instructions: |
+              Activate the skills the change touches before writing:
+              laravel-best-practices for PHP, inertia-react-development and
+              tailwindcss-development for pages, wayfinder-development for
+              routes used by the front end, testing-best-practices for tests.
+
+              After a database change: `factory sandbox exec <card> php artisan
+              migrate:fresh --seed`. Before each commit run `composer lint` (not
+              `pint --dirty`: git does not work inside the container) and `npm
+              run check:fix` in the sandbox, and the affected tests with `php
+              artisan test --compact <files>`. Wayfinder is generated with
+              `php artisan wayfinder:generate --with-form`. A card that is a
+              stage of a plan also marks it done in the plan, with a "✓ Feito
+              assim" list, in a commit of its own.
+        - name: review
+          postOnPR: true
+          instructions: |
+              Besides correctness, check the CLAUDE.md rules that bite most:
+              English identifiers in the right case; no migration that alters an
+              existing table; TestDataSeeder updated; files through
+              Storage::disk() and never ->path(); no new dependency without the
+              user's approval; every route and action scoped to the organization.
+
+              Compare the change with the latest spec comment as the
+              check-impl-against-spec skill does with its spec_context.md: flag
+              only material drift. Its findings go into your verdict comment,
+              not into a review.json.
+        - name: test
+          instructions: |
+              The factory already ran the database reset, the linters, the type
+              checks, the whole suite and, with an agent worktree, its tests and
+              lint: their results are in the prompt.
+
+              Browser tests that time out (Playwright's 5 s) may be load from
+              another sandbox: rerun them alone with `factory sandbox exec
+              <card> php artisan test --compact <file> --filter=<name>`, and
+              only a second failure counts. A failure in an area the diff does not touch is checked in
+              the main checkout (~/work/shop), only if it is on master,
+              with `docker compose exec -T app php artisan test --compact <file>
+              --filter=<name>`; failing there too, it is pre-existing.
+          next:
+              # Passed, but a test case needs the real device.
+              "test:approved hardware": "needs-you:teste"
+    needsYou:
+        labels:
+            teste: "precisa: teste"
+            decisão: "precisa: decisão"
+            erro: "precisa: erro"
+
+claude:
+    command: claude
+    # Agents run unattended in the card's worktree; auto mode lets them work
+    # without prompts and still stops dangerous actions.
+    args: [--permission-mode, auto]
+    plugin: factory
+
+notify: notify-send -a Factory "$FACTORY_TITLE" "$FACTORY_MESSAGE"

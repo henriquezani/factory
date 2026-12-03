@@ -1,0 +1,5 @@
+{
+    "name": "factory",
+    "version": "0.1.0",
+    "description": "Software factory: the analyst, developer, reviewer and tester agents, /factory:run to take a board card to a pull request, /factory:new to write a card and /factory:setup to write a factory's definition"
+}
