@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func loadFactory(t *testing.T) *Config {
@@ -124,6 +125,10 @@ func TestInvalidConfigsAreRefused(t *testing.T) {
 		{"unreachable stage", "{spec: build}", "{spec: approved}", "pipeline.build: no stage leads to it from where cards start"},
 		{"no way out", "{build: approved}", "{build: spec}", "pipeline.spec: no path from it reaches approved"},
 		{"stage twice", "- {name: build,", "- {name: spec,", `stage "spec" is declared twice`},
+		{"repo check without run", `branch: "a-{n}"}`, `branch: "a-{n}", checks: [{name: lint}]}`, "repos.a.checks: every check needs name and run"},
+		{"repo check twice", `branch: "a-{n}"}`, `branch: "a-{n}", checks: [{name: lint, run: x}, {name: lint, run: y}]}`, `repos.a.checks: "lint" is declared twice`},
+		{"repo check repeats sandbox.checks", `branch: "a-{n}"}]`, `branch: "a-{n}", checks: [{name: lint, run: x}]}]` + "\nsandbox: {checks: [{name: lint, run: y}]}", `repos.a.checks: "lint" is declared twice`},
+		{"repo check repeats an option of sandbox.repo", `branch: "a-{n}"}]`, `branch: "a-{n}", checks: [{name: lint, run: x}]}]` + "\nsandbox: {repo: a, dir: /s, options: {o: {checks: [{name: lint, run: y}]}}}", `repos.a.checks: "lint" is declared twice`},
 	}
 	for _, c := range cases {
 		if !strings.Contains(minimal, c.find) {
@@ -133,6 +138,26 @@ func TestInvalidConfigsAreRefused(t *testing.T) {
 		if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: expected an error with %q, got %v", c.name, c.want, err)
 		}
+	}
+}
+
+func TestRepositoryChecks(t *testing.T) {
+	content := strings.Replace(minimal, `repos: [{key: a, github: o/a, path: /a, branch: "a-{n}"}]`, `repos:
+  - {key: a, github: o/a, path: /a, branch: "a-{n}", checks: [{name: lint, run: "make lint"}]}
+  - {key: b, github: o/b, path: /b, branch: "b-{n}", checks: [{name: lint, run: "make lint"}, {name: test, run: "make test", timeout: 2m}]}
+sandbox:
+  repo: a
+  dir: /s
+  checks: [{name: test, run: "make test"}]`, 1)
+	cfg, err := Load(writeFactory(t, content))
+	if err != nil {
+		t.Fatalf("the same name in two repositories, and in a repository out of sandbox.repo, must be accepted: %v", err)
+	}
+	if got := cfg.Repo("a").Checks[0].Timeout; got != Duration(15*time.Minute) {
+		t.Errorf("a check without timeout gets 15m, got %s", time.Duration(got))
+	}
+	if got := cfg.Repo("b").Checks[1].Timeout; got != Duration(2*time.Minute) {
+		t.Errorf("a declared timeout is kept, got %s", time.Duration(got))
 	}
 }
 
@@ -217,6 +242,13 @@ func TestSchema(t *testing.T) {
 	}
 	if _, ok := board["properties"].(map[string]any)["markers"]; ok {
 		t.Fatal("the retired markers key is in the schema")
+	}
+	repoChecks := properties["repos"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)["checks"].(map[string]any)
+	checkKeys := repoChecks["items"].(map[string]any)["properties"].(map[string]any)
+	for _, key := range []string{"name", "run", "timeout"} {
+		if _, ok := checkKeys[key]; !ok {
+			t.Errorf("repos[].checks has no %s: %v", key, checkKeys)
+		}
 	}
 	stages := properties["pipeline"].(map[string]any)["properties"].(map[string]any)["stages"].(map[string]any)
 	if stages["type"] != "array" {

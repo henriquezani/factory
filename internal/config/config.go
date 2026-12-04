@@ -99,6 +99,10 @@ type Repo struct {
 	Branch string `yaml:"branch"`
 	// Default repositories also take a bare number as a card.
 	Default bool `yaml:"default"`
+	// Checks are this repository's own checks, run in the worktree of its
+	// cards after sandbox.checks (which only run for the cards of
+	// sandbox.repo, or for every card when there is no sandbox.repo).
+	Checks []Check `yaml:"checks"`
 }
 
 // Sandbox describes how a card of Sandbox.Repo gets an environment of its own.
@@ -124,7 +128,9 @@ type Sandbox struct {
 	// the sandbox is (docker compose ps), shown by the dashboard.
 	Status []string `yaml:"status"`
 	// Checks are run by the factory before a stage with checks: true, all
-	// of them even after a failure; the agent gets their results.
+	// of them even after a failure; the agent gets their results. They run
+	// for the cards of Repo only (for every card when Repo is empty); the
+	// other repositories declare theirs in repos[].checks.
 	Checks []Check `yaml:"checks"`
 	// UpTimeout bounds each up and start step (30m by default).
 	UpTimeout Duration `yaml:"upTimeout"`
@@ -201,8 +207,9 @@ type Stage struct {
 	// worktrees) or full (the slot, its ports and the up steps; the
 	// default).
 	Sandbox string `yaml:"sandbox"`
-	// Checks has the factory run sandbox.checks before the agent and put
-	// their results in its prompt.
+	// Checks has the factory run the card's checks (sandbox.checks and
+	// repos[].checks, see Config.ChecksOf) before the agent and put their
+	// results in its prompt.
 	Checks *bool `yaml:"checks"`
 	// PostOnPR copies the stage's comment to the card's open pull requests
 	// as a review comment.
@@ -500,6 +507,7 @@ func (c *Config) applyDefaults() {
 		if c.Repos[i].Base == "" {
 			c.Repos[i].Base = "master"
 		}
+		defaultTimeouts(c.Repos[i].Checks)
 	}
 	c.Sandbox.Dir = expandHome(c.Sandbox.Dir)
 	if c.Sandbox.Slots == 0 {
@@ -512,18 +520,9 @@ func (c *Config) applyDefaults() {
 		keep := true
 		c.Sandbox.KeepOnFailure = &keep
 	}
-	for i := range c.Sandbox.Checks {
-		if c.Sandbox.Checks[i].Timeout == 0 {
-			c.Sandbox.Checks[i].Timeout = Duration(15 * time.Minute)
-		}
-	}
-	for name, option := range c.Sandbox.Options {
-		for i := range option.Checks {
-			if option.Checks[i].Timeout == 0 {
-				option.Checks[i].Timeout = Duration(15 * time.Minute)
-			}
-		}
-		c.Sandbox.Options[name] = option
+	defaultTimeouts(c.Sandbox.Checks)
+	for _, option := range c.Sandbox.Options {
+		defaultTimeouts(option.Checks)
 	}
 	if c.Pipeline.Done.Column == "" && c.Column("done") != nil {
 		c.Pipeline.Done.Column = "done"
@@ -546,6 +545,39 @@ func (c *Config) applyDefaults() {
 	if c.Claude.Plugin == "" {
 		c.Claude.Plugin = "factory"
 	}
+}
+
+// defaultTimeouts gives 15m to the checks without a timeout.
+func defaultTimeouts(checks []Check) {
+	for i := range checks {
+		if checks[i].Timeout == 0 {
+			checks[i].Timeout = Duration(15 * time.Minute)
+		}
+	}
+}
+
+// RunsSandboxChecks says whether the cards of the repository run
+// sandbox.checks and those of the options: the cards of sandbox.repo, or
+// every card when the factory has no sandbox.repo.
+func (c *Config) RunsSandboxChecks(repoKey string) bool {
+	return c.Sandbox.Repo == "" || c.Sandbox.Repo == repoKey
+}
+
+// ChecksOf lists the checks of the card, in the order they run:
+// sandbox.checks and those of the given options, when the card's
+// repository runs them, then the repository's own repos[].checks.
+func (c *Config) ChecksOf(card Card, options []string) []Check {
+	var checks []Check
+	if c.RunsSandboxChecks(card.Repo.Key) {
+		checks = slices.Clone(c.Sandbox.Checks)
+		for _, name := range options {
+			checks = append(checks, c.Sandbox.Options[name].Checks...)
+		}
+	}
+	if repo := c.Repo(card.Repo.Key); repo != nil {
+		checks = append(checks, repo.Checks...)
+	}
+	return checks
 }
 
 func (c *Config) validate() error {
@@ -592,6 +624,23 @@ func (c *Config) validate() error {
 			add("sandbox.checks: %q is declared twice", check.Name)
 		}
 		seenChecks[check.Name] = true
+	}
+	for _, repo := range c.Repos {
+		// Os nomes só precisam ser únicos entre checks que rodam juntos.
+		seen := map[string]bool{}
+		if c.RunsSandboxChecks(repo.Key) {
+			seen = maps.Clone(seenChecks)
+		}
+		own := map[string]bool{}
+		for _, check := range repo.Checks {
+			if check.Name == "" || strings.TrimSpace(check.Run) == "" {
+				add("repos.%s.checks: every check needs name and run", repo.Key)
+			}
+			if seen[check.Name] || own[check.Name] {
+				add("repos.%s.checks: %q is declared twice", repo.Key, check.Name)
+			}
+			own[check.Name] = true
+		}
 	}
 	if c.Sandbox.Repo != "" {
 		if c.Repo(c.Sandbox.Repo) == nil {
