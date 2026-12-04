@@ -6,7 +6,9 @@
 # The analyst and the reviewer only read code: they get the card's
 # worktrees and no slot, so a card that stops at the specification never
 # starts the project's services. The tester gets the results of
-# sandbox.checks, which the factory runs before it.
+# sandbox.checks, which the factory runs before it. A test case that only a
+# person can confirm (real hardware, a check by hand) leaves the card in
+# Needs You with the reason teste.
 #
 # It names the columns by key (refinement, in-progress, code-review,
 # testing, needs-you, approved): the factory's board declares them.
@@ -38,6 +40,7 @@ stages:
       next:
           "test:approved": approved
           "test:rejected": implementation
+          "test:approved hardware": needs-you:teste
 approved:
     column: approved
     marker: approved

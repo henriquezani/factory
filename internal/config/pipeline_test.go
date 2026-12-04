@@ -1,6 +1,7 @@
 package config
 
 import (
+	"maps"
 	"strings"
 	"testing"
 )
@@ -139,6 +140,39 @@ func TestExtendErrors(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: expected %q, got %v", name, c.want, err)
 		}
+	}
+}
+
+func TestTheDefaultPipelineRoutesHardwareTests(t *testing.T) {
+	base, err := extended(t, "  extends: default\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	test := base.Stage("test").Next
+	if len(test) != 3 || test["test:approved hardware"].To != "needs-you:teste" || test["test:approved"].To != "approved" || test["test:rejected"].To != "implementation" {
+		t.Fatalf("test.next %v", test)
+	}
+	if describe := base.Describe(); !strings.Contains(describe, "test:approved hardware → needs-you:teste") {
+		t.Errorf("describe lacks the hardware way:\n%s", describe)
+	}
+
+	// Declarar o mesmo alvo não muda nada, nem o hash.
+	same, err := extended(t, "  extends: default\n  stages: [{name: test, next: {\"test:approved hardware\": \"needs-you:teste\"}}]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(same.Stage("test").Next, test) || same.Pipeline.Hash() != base.Pipeline.Hash() {
+		t.Fatalf("same target: test.next %v hash %s, want %s", same.Stage("test").Next, same.Pipeline.Hash(), base.Pipeline.Hash())
+	}
+
+	// null tira o caminho e mantém os outros dois.
+	dropped, err := extended(t, "  extends: default\n  stages: [{name: test, next: {\"test:approved hardware\": null}}]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := dropped.Stage("test").Next
+	if _, ok := next["test:approved hardware"]; ok || len(next) != 2 || next["test:approved"].To != "approved" || next["test:rejected"].To != "implementation" {
+		t.Fatalf("dropped: test.next %v", next)
 	}
 }
 

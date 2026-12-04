@@ -156,7 +156,7 @@ Each agent session is logged in `<sandbox.dir>/logs/<branch>-<stage>-<time>.json
 
 ## The pipeline
 
-`pipeline.extends: default` takes the pipeline built into the binary ([`blueprints/default.yaml`](blueprints/default.yaml)): spec (analyst) → implementation (developer) → review (reviewer) → test (tester) → approved, with rejections back to implementation, three at most on each way. A factory then changes only what it declares:
+`pipeline.extends: default` takes the pipeline built into the binary ([`blueprints/default.yaml`](blueprints/default.yaml)): spec (analyst) → implementation (developer) → review (reviewer) → test (tester) → approved, with rejections back to implementation, three at most on each way. When the tester ends with `test:approved hardware` (the checks passed and a test case is left that only a person can run, on real hardware or by hand), the card goes to Needs You with the reason `teste` and waits for the user's answer; `"test:approved hardware": null` in the test stage's `next` removes that way. A factory then changes only what it declares:
 
 ```yaml
 pipeline:

@@ -270,6 +270,11 @@ func TestHardwareTestsWaitForTheUserThenApprove(t *testing.T) {
 	if b.column != "needs-you" || !slices.Contains(b.labels, "precisa: teste") {
 		t.Fatalf("column %s labels %v", b.column, b.labels)
 	}
+	// O caminho vem da esteira padrão: o shop não o declara.
+	last := b.comments[len(b.comments)-1]
+	if last.Stage != "needs-you" || !strings.Contains(last.Body, needsYouMessage("teste")) || !strings.Contains(last.Body, ReasonTag("teste")) || strings.Contains(last.Body, "reason:erro") {
+		t.Fatalf("last comment %+v", last)
+	}
 
 	b.comments = append(b.comments, board.Comment{Stage: board.UserStage, Body: "testei no aparelho, ok"})
 	runner, stages, _ := newRunner(t, b)

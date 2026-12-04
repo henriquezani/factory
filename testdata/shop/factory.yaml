@@ -234,9 +234,6 @@ pipeline:
               the main checkout (~/work/shop), only if it is on master,
               with `docker compose exec -T app php artisan test --compact <file>
               --filter=<name>`; failing there too, it is pre-existing.
-          next:
-              # Passed, but a test case needs the real device.
-              "test:approved hardware": "needs-you:teste"
     needsYou:
         labels:
             teste: "precisa: teste"
