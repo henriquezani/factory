@@ -6,6 +6,8 @@ This repository is the engine: the `factory` CLI, the default agents in [`agents
 
 The plan for the engine is in [`docs/v1/PLAN.md`](docs/v1/PLAN.md).
 
+The engine is built by a factory of its own: [`.factory/`](.factory) takes the issues of this repository through the pipeline, on [its board](https://github.com/users/henriquezani/projects/2), with `make lint`, `make test` and `make build` as the checks.
+
 ## Install
 
 ```sh
@@ -274,3 +276,7 @@ make test lint build
 ```
 
 The dashboard's page is a React + TypeScript + Tailwind project in [`internal/dashboard/web`](internal/dashboard/web), built by Vite into `web/dist/`, which the binary embeds; `dist/` is not in git. `make build`, `make install` and `make test` run `npm ci` (when `package-lock.json` changed) and the build or the Vitest tests before Go. A `go build` without them still compiles, and its dashboard says to run `make build`. For a page with hot reload, run `factory dashboard` and, in `web/`, `npm run dev`, which sends `/api` to `127.0.0.1:7400`; the actions only work from the page the dashboard serves, which carries the token.
+
+## License
+
+[MIT](LICENSE).

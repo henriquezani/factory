@@ -1,0 +1,113 @@
+# The factory of the factory: cards of this repository go through the
+# analyst, the developer, the reviewer and the tester and come out as a pull
+# request for the user to merge. Its board is where the engine is tried on
+# itself. Every key is in the README (factory docs).
+
+schemaVersion: v1
+name: factory
+description: The factory engine, built by itself.
+
+board:
+    owner: henriquezani
+    project: 2
+    columns:
+        - { key: todo, name: Todo, color: GREEN, description: "Not started" }
+        - { key: refinement, name: Refinement, color: BLUE, description: "The analyst is writing the specification" }
+        - { key: in-progress, name: In Progress, color: YELLOW, description: "The developer is implementing it" }
+        - { key: code-review, name: Code Review, color: GRAY, description: "The reviewer is checking the diff" }
+        - { key: testing, name: Testing, color: YELLOW, description: "The tester is running the checks" }
+        - { key: needs-you, name: Needs You, color: RED, description: "Waiting for you" }
+        - { key: approved, name: Approved, color: ORANGE, description: "Pull request open, waiting for your merge" }
+        - { key: done, name: Done, color: PURPLE, description: "Merged" }
+    labels:
+        - { name: "needs: decision", color: fbca04, description: "Waiting for a decision" }
+        - { name: "needs: error", color: b60205, description: "Stopped on an error the factory could not fix" }
+        - { name: "needs: test", color: d93f0b, description: "Waiting for a check by hand" }
+        - { name: "factory:go", color: 0e8a16, description: "May start: factory watch runs the card by itself" }
+
+repos:
+    - key: factory
+      github: henriquezani/factory
+      path: ~/personal/factory
+      base: master
+      branch: issue-{n}
+      default: true
+
+# No services: every card gets only a worktree. The checks build the page
+# and run the Go and Vitest tests in it before the tester.
+sandbox:
+    dir: ~/personal/factory-sandboxes
+    checks:
+        - name: lint
+          run: make lint
+          timeout: 5m
+        - name: tests
+          run: make test
+          timeout: 15m
+        - name: build
+          run: make build
+          timeout: 10m
+
+pipeline:
+    extends: default
+    context: |
+        This repository is the factory engine itself: the `factory` CLI in
+        Go, the default agents and pipeline, the dashboard (React +
+        TypeScript + Tailwind in internal/dashboard/web, embedded in the
+        binary) and the Claude Code plugin. Read CLAUDE.md first: it holds the
+        structure, the testing rules and the commit rules. The README documents
+        every command and every key of factory.yaml; a new key or command
+        updates it in the same change.
+
+        Go runs on the host. `make test` runs the Vitest tests and `go test
+        ./...`, `make lint` gofmt and go vet, `make build` the page and the
+        binary into bin/. Never run `make install`: it replaces the factory
+        binary that is running this card.
+
+        No test calls GitHub or Claude. The Go code and the default agents
+        name no project: whatever depends on a project is a key of
+        factory.yaml. Change .factory/ only when the card is about this
+        factory's definition.
+
+        Write comments in Brazilian Portuguese; code, commits, the README and
+        the agents in English. Commits are imperative and cite the card with
+        `#<n>`.
+    stages:
+        - name: review
+          postOnPR: true
+          instructions: |
+              Besides correctness, check that new behavior has tests without
+              network, that the README documents every new command or key, and
+              that no project is named in the Go code or the default agents.
+    needsYou:
+        labels:
+            teste: "needs: test"
+            decisão: "needs: decision"
+            erro: "needs: error"
+
+# factory watch starts these by itself (nothing happens while it is not
+# running): a card in Todo with factory:go starts; an approved card goes to
+# Done when its pull request is merged, and back to the implementation when
+# /mudar is written on it. New runs stop for the day at US$ 10.
+automations:
+    - name: start
+      when: { label: "factory:go", column: todo }
+      do: run
+    - name: merged
+      when: { pullRequest: merged }
+      do: done
+    - name: changes
+      when: { pullRequest: changes }
+      do: run
+
+watch:
+    maxCostPerDay: 10
+
+claude:
+    command: claude
+    # Agents run unattended in the card's worktree; auto mode lets them work
+    # without prompts and still stops dangerous actions.
+    args: [--permission-mode, auto]
+    plugin: factory
+
+notify: notify-send -a Factory "$FACTORY_TITLE" "$FACTORY_MESSAGE"
