@@ -40,6 +40,13 @@ repos:
       path: ~/work/agent
       base: master
       branch: agent-{n}
+      # Run in the worktree of the cards of agent, which get no sandbox:
+      # sandbox.checks are only for the cards of shop.
+      checks:
+        - name: lint
+          run: make lint
+        - name: test
+          run: make test
 
 # A card of shop gets a worktree in dir and a compose project of its own.
 # Cards of the other repositories get only a worktree.

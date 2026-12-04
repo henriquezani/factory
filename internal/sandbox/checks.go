@@ -7,14 +7,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"syscall"
 	"time"
 
 	"github.com/henriquezani/factory/internal/config"
 )
 
-// CheckResult is how one of sandbox.checks went.
+// CheckResult is how one of the card's checks went.
 type CheckResult struct {
 	Name     string        `json:"name"`
 	Command  string        `json:"command"`
@@ -30,9 +29,11 @@ type CheckResult struct {
 // checkTail is how many lines of a check's output its result keeps.
 const checkTail = 80
 
-// Checks runs sandbox.checks, and those of the card's options, in the
-// card's worktree, every one of them even after a failure. The output of
-// each goes to <sandbox.dir>/logs/<branch>-check-<name>-<time>.log.
+// Checks runs the card's checks (config.ChecksOf: sandbox.checks and those
+// of the card's options for the cards of sandbox.repo, then the
+// repository's own repos[].checks) in the card's worktree, every one of
+// them even after a failure. The output of each goes to
+// <sandbox.dir>/logs/<branch>-check-<name>-<time>.log.
 func (m *Manager) Checks(card config.Card) ([]CheckResult, error) {
 	slot := 0
 	if m.HasSlot(card) {
@@ -53,9 +54,9 @@ func (m *Manager) Checks(card config.Card) ([]CheckResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	checks := slices.Clone(m.cfg.Sandbox.Checks)
-	for _, name := range options {
-		checks = append(checks, m.cfg.Sandbox.Options[name].Checks...)
+	checks := m.cfg.ChecksOf(card, options)
+	if len(checks) == 0 {
+		return nil, nil
 	}
 
 	logs := filepath.Join(m.cfg.Sandbox.Dir, "logs")

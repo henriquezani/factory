@@ -169,7 +169,7 @@ func checksSection(checks []sandbox.CheckResult) string {
 	var b strings.Builder
 	b.WriteString("\n# Checks the factory ran\n\n")
 	if len(checks) == 0 {
-		b.WriteString("This project declares no checks (sandbox.checks): run what the stage asks yourself.\n")
+		b.WriteString("This card's repository declares no checks (sandbox.checks or repos[].checks): run what the stage asks yourself.\n")
 		return b.String()
 	}
 	b.WriteString("The factory ran these in the card's sandbox just before this session. Do not run them again: read the results, and rerun a single test only to tell a flaky one from a real failure.\n\n| Check | Result | Time |\n|---|---|---|\n")

@@ -22,7 +22,7 @@ For a new factory, ask what the repository does not already answer, in one or tw
 1. **Board:** the GitHub project the cards are on. `gh project list --owner <owner>` lists them; a new project is created by the user on GitHub. The default columns and labels of `factory init` usually fit.
 2. **Repositories:** the cards' repositories besides this one, with their main checkouts on this machine, and which one takes a bare issue number. Each gets a branch pattern such as `app-{n}`.
 3. **Sandbox:** what a card needs to run the project: only a worktree, or services (containers, a database), the ports they take, the `.env` and files copied from the main checkout, and the commands to start, stop and run a command in it (`sandbox.exec`). How many cards at once (`slots`).
-4. **Checks:** the tests and linters that must pass before review (`sandbox.checks`), each with its timeout.
+4. **Checks:** the tests and linters that must pass before review, each with its timeout: `sandbox.checks` for the cards of `sandbox.repo`, and `repos[].checks` for a repository that only gets a worktree (or for checks of one repository only).
 5. **What every agent must know:** the project's language, conventions, test kinds and where the plan or documents live (`pipeline.context`), and anything one stage must do differently (its `instructions`).
 6. **Automations**, only if the user wants cards to start by themselves (`automations`, `factory watch`).
 

@@ -44,7 +44,8 @@ const usage = `Usage: factory [-f <factory> | -c <factory.yaml>] <command> [argu
   sandbox exec <card> <cmd...>   run a command with the sandbox's exec prefix
   sandbox run <card> '<shell>'   run a shell command in the card's worktree
   sandbox path <card>            print the card's worktree
-  sandbox checks <card>          run sandbox.checks in the card's sandbox
+  sandbox checks <card>          run the card's checks in its worktree: sandbox.checks (for the
+                                 cards of sandbox.repo) and its repository's repos[].checks
   check                          validate the factory, and its ports against the other factories
   issue new --title <title> [--repo <key>] [--parent <card>] [--label <label>]... [--column <column>] [--dry-run]
                                  open an issue (body on stdin) with the factory's label, on the board
