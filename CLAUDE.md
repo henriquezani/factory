@@ -2,7 +2,7 @@
 
 O motor da fábrica de software: o CLI `factory` (Go), os agentes padrão (`agents/`, embutidos no binário) e o plugin do Claude Code com as skills `/factory:run`, `/factory:new` e `/factory:setup` (`skills/`). Ele leva um card de um board até um PR pronto para o merge. O `README.md` explica o uso e cada chave do `factory.yaml` (o binário o embute, em `factory docs`), e o plano da v1 está em `docs/v1/PLAN.md`.
 
-- **Declarativa:** cada fábrica é uma definição, um diretório (`.factory/` no repositório do produto) com `factory.yaml` e, se quiser, `agents/<nome>.md`. `testdata/shop` é o exemplo completo que os testes usam: a fábrica de uma loja em Laravel e de um agente em Go. O código Go e os agentes padrão não citam projeto nenhum. Comportamento novo que dependa do projeto entra como chave nova do `factory.yaml`, documentada no README.
+- **Declarativa:** cada fábrica é uma definição, um diretório (`.factory/` no repositório do produto) com `factory.yaml` e, se quiser, `agents/<nome>.md`. `testdata/shop` é o exemplo completo que os testes usam: a fábrica de uma loja em Laravel e de um agente em Go. A fábrica deste próprio repositório fica em `.factory/` (board: project 2 de henriquezani), e só muda quando o card é sobre ela. O código Go e os agentes padrão não citam projeto nenhum. Comportamento novo que dependa do projeto entra como chave nova do `factory.yaml`, documentada no README.
 - **Estado só no GitHub:** a etapa de um card sai dos comentários marcados (`<!-- factory:<marker> -->`). O que é local é configuração ou cache: o registro de fábricas (`~/.config/factory/factories.yaml`), as definições clonadas (`~/.cache/factory/definitions`), as vagas do sandbox (`<sandbox.dir>/slots`), as rodadas vivas (`<sandbox.dir>/runs`), a saída das ações do painel e do watch e a fila do watch (`<sandbox.dir>/dashboard`, `<sandbox.dir>/watch`) e os logs.
 
 # Estrutura
@@ -37,4 +37,4 @@ Todo comportamento novo tem teste. O pacote `pipeline` testa a esteira com board
 
 # Commits
 
-Os cards do motor são as issues deste repositório. A branch é `issue-<n>`, os commits são em inglês, no imperativo, e citam `#<n>`, e o PR vai para o `master` com `Closes #<n>`. Quem faz o merge é o usuário.
+Os cards do motor são as issues deste repositório, no board da fábrica dele. A branch é `issue-<n>`, os commits são em inglês, no imperativo, e citam `#<n>`, e o PR vai para o `master` com `Closes #<n>`. Quem faz o merge é o usuário.
