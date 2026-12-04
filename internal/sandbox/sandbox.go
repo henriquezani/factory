@@ -502,6 +502,9 @@ func (m *Manager) addWorktree(repo *config.Repo, dir, branch string) error {
 		return m.run(repo.Path, nil, "git", append([]string{"-C", repo.Path}, args...)...)
 	}
 	if git("show-ref", "--verify", "--quiet", "refs/heads/"+branch) == nil {
+		if path := checkedOutAt(repo.Path, branch); path != "" {
+			return fmt.Errorf("the branch %s is checked out at %s: switch that checkout to another branch (git switch %s) and run again", branch, path, repo.Base)
+		}
 		return git("worktree", "add", "--quiet", dir, branch)
 	}
 	base := repo.Base
@@ -512,6 +515,26 @@ func (m *Manager) addWorktree(repo *config.Repo, dir, branch string) error {
 		base = "origin/" + repo.Base
 	}
 	return git("worktree", "add", "--quiet", "--no-track", "-b", branch, dir, base)
+}
+
+// checkedOutAt devolve o caminho do worktree do repositório que está com a
+// branch em checkout, ou "" se nenhum estiver (ou se o git não responder: a
+// conferência só melhora a mensagem, e o git worktree add segue decidindo).
+func checkedOutAt(repoPath, branch string) string {
+	out, err := exec.Command("git", "-C", repoPath, "worktree", "list", "--porcelain").Output()
+	if err != nil {
+		return ""
+	}
+	var path string
+	for line := range strings.Lines(string(out)) {
+		line = strings.TrimRight(line, "\n")
+		if rest, ok := strings.CutPrefix(line, "worktree "); ok {
+			path = rest
+		} else if line == "branch refs/heads/"+branch {
+			return path
+		}
+	}
+	return ""
 }
 
 func (m *Manager) writeEnv(card config.Card, vars config.Vars, options []string) error {
