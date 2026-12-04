@@ -448,3 +448,85 @@ func TestWaitForAFreeSlotOfTheFactory(t *testing.T) {
 		t.Fatalf("the wait was not told: %s", waiting.Out)
 	}
 }
+
+// checkedOutError confere que o Up ou o Prepare parou com a mensagem da branch
+// em uso, sem rodar o git worktree add, sem criar o worktree e sem reservar vaga.
+func checkedOutError(t *testing.T, m *Manager, out *bytes.Buffer, err error, branch, checkout, worktree string) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("no error")
+	}
+	resolved, _ := filepath.EvalSymlinks(checkout)
+	if want := "the branch " + branch + " is checked out at "; !strings.Contains(err.Error(), want+checkout+":") && !strings.Contains(err.Error(), want+resolved+":") {
+		t.Errorf("error %q does not name %s at %s", err, branch, checkout)
+	}
+	if !strings.Contains(err.Error(), "git switch master") {
+		t.Errorf("error %q does not say what to do", err)
+	}
+	if strings.Contains(out.String(), "already used by worktree") {
+		t.Errorf("git worktree add ran:\n%s", out.String())
+	}
+	if _, err := os.Stat(worktree); err == nil {
+		t.Errorf("%s was created", worktree)
+	}
+	if slots, _ := m.Slots(); len(slots) != 0 {
+		t.Errorf("took a slot: %v", slots)
+	}
+}
+
+func TestUpStopsWhenTheBranchIsCheckedOutElsewhere(t *testing.T) {
+	cfg, root := newFactory(t)
+	git(t, filepath.Join(root, "app"), "switch", "-q", "-c", "app-3")
+	var out bytes.Buffer
+	m := New(cfg)
+	m.Out = &out
+	card, _ := cfg.ParseCard("3")
+	err := m.Up(card, nil)
+	checkedOutError(t, m, &out, err, "app-3", filepath.Join(root, "app"), filepath.Join(root, "sandboxes", "app-3"))
+}
+
+func TestPrepareStopsWhenTheBranchIsCheckedOutElsewhere(t *testing.T) {
+	cfg, root := newFactory(t)
+	git(t, filepath.Join(root, "app"), "switch", "-q", "-c", "app-3")
+	var out bytes.Buffer
+	m := New(cfg)
+	m.Out = &out
+	card, _ := cfg.ParseCard("3")
+	err := m.Prepare(card, nil)
+	checkedOutError(t, m, &out, err, "app-3", filepath.Join(root, "app"), filepath.Join(root, "sandboxes", "app-3"))
+
+	git(t, filepath.Join(root, "companion"), "switch", "-q", "-c", "companion-5")
+	out.Reset()
+	card, _ = cfg.ParseCard("companion-5")
+	err = m.Prepare(card, nil)
+	checkedOutError(t, m, &out, err, "companion-5", filepath.Join(root, "companion"), filepath.Join(root, "sandboxes", "companion-5"))
+}
+
+func TestUpStopsWhenAnOptionBranchIsCheckedOutElsewhere(t *testing.T) {
+	cfg, root := newFactory(t)
+	git(t, filepath.Join(root, "companion"), "switch", "-q", "-c", "app-3")
+	var out bytes.Buffer
+	m := New(cfg)
+	m.Out = &out
+	card, _ := cfg.ParseCard("3")
+	err := m.Up(card, []string{"companion"})
+	checkedOutError(t, m, &out, err, "app-3", filepath.Join(root, "companion"), filepath.Join(root, "sandboxes", "app-3-companion"))
+}
+
+func TestUpChecksOutAnIdleLocalBranch(t *testing.T) {
+	cfg, root := newFactory(t)
+	git(t, filepath.Join(root, "app"), "branch", "app-3")
+	var out bytes.Buffer
+	m := New(cfg)
+	m.Out = &out
+	card, _ := cfg.ParseCard("3")
+	if err := m.Up(card, nil); err != nil {
+		t.Fatalf("up: %v\n%s", err, out.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "sandboxes", "app-3", "README")); err != nil {
+		t.Fatal("worktree missing")
+	}
+	if err := m.Down(card, true); err != nil {
+		t.Fatal(err)
+	}
+}
