@@ -70,7 +70,7 @@ func TestTheTesterGetsTheChecks(t *testing.T) {
 func TestAStageWithChecksButNoneDeclared(t *testing.T) {
 	cfg := loadConfig(t)
 	prompt := Prompt(cfg, card(t, cfg), board.Issue{Title: "t"}, *cfg.Stage("test"), nil, nil, nil)
-	if !strings.Contains(prompt, "declares no checks") {
+	if !strings.Contains(prompt, "declares no checks (sandbox.checks or repos[].checks)") {
 		t.Fatalf("prompt:\n%s", prompt)
 	}
 }

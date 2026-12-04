@@ -44,8 +44,8 @@ type AgentRun struct {
 	Prompt    string
 	Worktree  string
 	Worktrees map[string]string
-	// Checks are the results of sandbox.checks the factory ran for the
-	// stage, already in the prompt.
+	// Checks are the results of the card's checks (sandbox.checks and
+	// repos[].checks) the factory ran for the stage, already in the prompt.
 	Checks []sandbox.CheckResult
 	// Skills are the skills the stage's agent gets.
 	Skills []skills.Skill

@@ -381,6 +381,7 @@ func TestChecksRunEveryCommand(t *testing.T) {
 	option := cfg.Sandbox.Options["companion"]
 	option.Checks = []config.Check{{Name: "companion", Run: "test -d {worktree:companion} && echo here", Timeout: config.Duration(time.Minute)}}
 	cfg.Sandbox.Options["companion"] = option
+	cfg.Repo("app").Checks = []config.Check{{Name: "app-own", Run: "echo own", Timeout: config.Duration(time.Minute)}}
 	m := New(cfg)
 	m.Out = &bytes.Buffer{}
 	card, _ := cfg.ParseCard("3")
@@ -394,10 +395,13 @@ func TestChecksRunEveryCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(results) != 5 {
+	if len(results) != 6 {
 		t.Fatalf("results %+v", results)
 	}
-	lint, suite, slow, slot, companion := results[0], results[1], results[2], results[3], results[4]
+	lint, suite, slow, slot, companion, own := results[0], results[1], results[2], results[3], results[4], results[5]
+	if own.Name != "app-own" || !own.Passed || own.Tail != "own" {
+		t.Errorf("the repository's own check comes last: %+v", own)
+	}
 	if !lint.Passed || lint.Tail != "lint ok" {
 		t.Errorf("lint %+v", lint)
 	}
@@ -412,6 +416,78 @@ func TestChecksRunEveryCommand(t *testing.T) {
 	}
 	if read(t, suite.Log) != "2 failed\n" || filepath.Dir(suite.Log) != filepath.Join(root, "sandboxes", "logs") {
 		t.Errorf("log %s", suite.Log)
+	}
+}
+
+// companionCard prepara o worktree de um card de companion, que não é o
+// sandbox.repo e por isso não tem vaga.
+func companionCard(t *testing.T, cfg *config.Config) (*Manager, config.Card) {
+	t.Helper()
+	m := New(cfg)
+	m.Out = &bytes.Buffer{}
+	card, err := cfg.ParseCard("companion-5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Prepare(card, nil); err != nil {
+		t.Fatal(err)
+	}
+	return m, card
+}
+
+func TestChecksOfAnotherRepositoryRunOnlyItsOwn(t *testing.T) {
+	cfg, root := newFactory(t)
+	cfg.Sandbox.Checks = []config.Check{{Name: "lint", Run: "touch {dir}/sandbox-ran", Timeout: config.Duration(time.Minute)}}
+	option := cfg.Sandbox.Options["companion"]
+	option.Checks = []config.Check{{Name: "option", Run: "touch {dir}/option-ran", Timeout: config.Duration(time.Minute)}}
+	cfg.Sandbox.Options["companion"] = option
+	cfg.Repo("companion").Checks = []config.Check{{Name: "testes", Run: "echo {branch} $(pwd)", Timeout: config.Duration(time.Minute)}}
+	m, card := companionCard(t, cfg)
+	results, err := m.Checks(card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].Name != "testes" || !results[0].Passed {
+		t.Fatalf("results %+v", results)
+	}
+	if want := "companion-5 " + m.Worktree(card); results[0].Tail != want {
+		t.Errorf("tail %q, want %q", results[0].Tail, want)
+	}
+	if filepath.Dir(results[0].Log) != filepath.Join(root, "sandboxes", "logs") {
+		t.Errorf("log %s", results[0].Log)
+	}
+	for _, marker := range []string{"sandbox-ran", "option-ran"} {
+		if _, err := os.Stat(filepath.Join(root, "sandboxes", marker)); err == nil {
+			t.Errorf("%s: the checks of sandbox.repo ran for a card of companion", marker)
+		}
+	}
+}
+
+func TestARepositoryWithoutChecksRunsNone(t *testing.T) {
+	cfg, root := newFactory(t)
+	cfg.Sandbox.Checks = []config.Check{{Name: "lint", Run: "touch {dir}/sandbox-ran", Timeout: config.Duration(time.Minute)}}
+	m, card := companionCard(t, cfg)
+	results, err := m.Checks(card)
+	if err != nil || len(results) != 0 {
+		t.Fatalf("results %+v err %v", results, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "sandboxes", "sandbox-ran")); err == nil {
+		t.Error("sandbox.checks ran for a card of companion")
+	}
+}
+
+func TestChecksWithoutASandboxRepoRunForEveryCard(t *testing.T) {
+	cfg, _ := newFactory(t)
+	cfg.Sandbox.Repo = ""
+	cfg.Sandbox.Checks = []config.Check{{Name: "lint", Run: "echo lint", Timeout: config.Duration(time.Minute)}}
+	cfg.Repo("companion").Checks = []config.Check{{Name: "own", Run: "echo own", Timeout: config.Duration(time.Minute)}}
+	m, card := companionCard(t, cfg)
+	results, err := m.Checks(card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 2 || results[0].Name != "lint" || results[1].Name != "own" || !results[0].Passed || !results[1].Passed {
+		t.Fatalf("results %+v", results)
 	}
 }
 
