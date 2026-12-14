@@ -472,14 +472,14 @@ func skillsCommand(cfg *config.Config, args []string) error {
 }
 
 // newRunner is the runner of factory run, with everything a run needs: the
-// board, the sandbox that waits for capacity, the Claude executor, the
+// board, the sandbox that waits for capacity, the provider's executor, the
 // record of the live run for the dashboard and the agents' skills.
 func newRunner(cfg *config.Config, card config.Card) *pipeline.Runner {
 	runner := &pipeline.Runner{
 		Config:    cfg,
 		Board:     board.New(cfg),
 		Sandbox:   waitingSandbox(cfg),
-		Executor:  pipeline.ClaudeAgent(cfg, filepath.Join(cfg.Sandbox.Dir, "logs")),
+		Executor:  executorFor(cfg, filepath.Join(cfg.Sandbox.Dir, "logs")),
 		Publisher: &pipeline.GitHub{Config: cfg},
 		Notify:    notifier(cfg),
 		Out:       os.Stdout,
@@ -489,6 +489,14 @@ func newRunner(cfg *config.Config, card config.Card) *pipeline.Runner {
 		Sleep:     time.Sleep,
 	}
 	return runner
+}
+
+// executorFor is the executor of executor.provider, which Load has checked.
+func executorFor(cfg *config.Config, logDir string) pipeline.Executor {
+	if cfg.Executor.Provider == config.ProviderCodex {
+		return pipeline.CodexAgent(cfg, logDir)
+	}
+	return pipeline.ClaudeAgent(cfg, logDir)
 }
 
 // readBody reads a body from stdin, refusing a terminal.
