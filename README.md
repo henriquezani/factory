@@ -1,6 +1,6 @@
 # Factory
 
-Turns cards of a GitHub board into merge-ready pull requests. A card goes through an analyst, a developer, a reviewer and a tester, each a Claude Code agent, in a sandbox of its own. It comes out as a pull request in **Approved**, or stops in **Needs You** when it depends on the user. The user always merges.
+Turns cards of a GitHub board into merge-ready pull requests. A card goes through an analyst, a developer, a reviewer and a tester, each a Claude Code agent (or a [Codex](#running-the-agents-with-codex) one), in a sandbox of its own. It comes out as a pull request in **Approved**, or stops in **Needs You** when it depends on the user. The user always merges.
 
 This repository is the engine: the `factory` CLI, the default agents in [`agents/`](agents) (built into the binary) and the `/factory:run` skill. A **factory** is a definition directory, usually `.factory/` in a repository of the product it works on, with a `factory.yaml` and optionally `agents/<name>.md`. Everything about a project is there: the board, the repositories, how a sandbox starts and stops, the pipeline and what each agent must know. The Go code and the default agents do not name any project. [`testdata/shop`](testdata/shop) is a complete example: the factory of a Laravel store and a Go agent, with a sandbox per card in Docker Compose, which the tests use.
 
@@ -15,7 +15,7 @@ git clone https://github.com/henriquezani/factory && cd factory
 make install        # builds ~/.local/bin/factory
 ```
 
-Needs `gh` (logged in, with the `project` scope), `git`, `docker` and `claude` on PATH. Building it also needs Node and npm, for the dashboard's page; the binary does not.
+Needs `gh` (logged in, with the `project` scope), `git`, `docker` and `claude` on PATH (`codex`, logged in, instead of `claude` for a factory with `executor.provider: codex`). Building it also needs Node and npm, for the dashboard's page; the binary does not.
 
 In the registry, `watch.interval` is how often `factory watch` looks, and `maxSandboxes: <n>` limits the full sandboxes of all the factories together on this machine: `factory run` waits for one to go down, and `factory sandbox up` refuses.
 
@@ -146,13 +146,13 @@ Todo → Refinement → In Progress → Code Review → Testing → Approved →
 
 1. Reads the issue, its labels and its comments. Every stage leaves a comment marked `<!-- factory:<marker> -->`. The last marker says where the card resumes, so nothing is stored outside GitHub; a new card enters where `pipeline.start` sends it. The first run also leaves a `pipeline` comment with the hash of the pipeline's shape. If the pipeline changes while the card is on it (a stage, a target, a limit, a gate; not the wording), `factory run` stops until you run it with `--accept-new-pipeline`.
 2. Gives each stage the sandbox it needs (`sandbox` of the stage). A `worktree` stage gets the card's worktrees (its own and those of its options) without a slot, so it starts no service. The first `full` stage of the run takes a slot, keeps the worktrees already there, and runs the `up` steps, or the `start` steps when the slot was already taken. When the machine has all the sandboxes it allows (`maxSandboxes` in the registry), it waits for one to go down. An `up` or `start` step that takes longer than `sandbox.upTimeout` is stopped, and the card goes to Needs You with the step's last lines.
-3. For each stage: moves the card, runs the stage's agent (`claude -p --agent factory:<agent>` in the card's worktree, with a plugin written for the session holding the default agents and the definition's own) and follows the `RESULT:` line of its last message through the stage's `next`.
+3. For each stage: moves the card, runs the stage's agent (`claude -p --agent factory:<agent>` in the card's worktree, with a plugin written for the session holding the default agents and the definition's own; or [`codex exec`](#running-the-agents-with-codex)) and follows the `RESULT:` line of its last message through the stage's `next`.
 4. Stops in **Needs You** when an agent asks (`RESULT: needs-you <reason>`), when a way reaches its limit (the `maxRejections`-th rejection on the same way, by default), at a gate, on hardware tests, or on any error. It comments the reason, adds the label of the reason (`pipeline.needsYou.labels`) and notifies. Answer on the issue and run `factory run <card>` again: it resumes after the last finished stage. `--from <stage>` overrides that, for example `--from implementation` after a failed hardware test.
 5. When the tests pass, pushes every worktree with commits, opens the pull requests with `Closes #<n>` and the label `factory:<name>` (or marks the drafts ready, see below), adds `publish.labels` and asks `publish.reviewers`, comments their links (`approved`) and moves the card to Approved.
 6. On an approved card, reads its pull requests. When all are merged, it moves the card to Done (`pipeline.done.column`, or the column with the key `done`) and removes the sandbox. When one got a request for changes after the approval (a review that requests changes, or a review or comment that starts with `/mudar`), it copies them to the card in a `pr-changes` comment and the card goes back to `publish.changes` (implementation). Since the pull requests are opened with your `gh` account, GitHub does not let you request changes on them: write `/mudar <what>` instead.
 7. On a closed card, moves it to Done and removes the sandbox. A sandbox with uncommitted changes stays.
 
-Each agent session is logged in `<sandbox.dir>/logs/<branch>-<stage>-<time>.json`. While a run works on a card, `<sandbox.dir>/runs/<branch>.json` says which stage and agent it is on, for the dashboard; it goes away when the run ends. The logs, `runs/` and `dashboard/` are local and only describe what happened on this machine: the card's state stays in its comments.
+Each agent session is logged in `<sandbox.dir>/logs/<branch>-<stage>-<time>.json` (`.jsonl` with Codex). While a run works on a card, `<sandbox.dir>/runs/<branch>.json` says which stage and agent it is on, for the dashboard; it goes away when the run ends. The logs, `runs/` and `dashboard/` are local and only describe what happened on this machine: the card's state stays in its comments.
 
 ## The pipeline
 
@@ -233,6 +233,28 @@ A session gets only its stage's agent and the skills that agent may use, in a pl
 factory issue new --title <title> [--repo <key>] [--parent <card>] [--label <label>]... [--column <column>] [--dry-run]   (body on stdin)
 factory pr review <card>                                                                                    (body on stdin)` shows what each agent gets and where it comes from. `factory check` checks the skills without the network: `refs.yaml`, the agents it and `agent-skills/` name, and each skill's frontmatter.
 
+## Running the agents with Codex
+
+Claude Code runs the agents unless the factory asks for Codex, for all its stages:
+
+```yaml
+executor:
+    provider: codex             # claude is the default
+    codex:
+        command: codex
+        args: [--dangerously-bypass-approvals-and-sandbox]   # see Permissions; the default is [--sandbox, workspace-write]
+        model: <model id>       # optional
+```
+
+The pipeline, the comments and the gates are the same. What changes:
+
+- **The session.** `codex exec <args> --cd <worktree> --add-dir <each other worktree> --json --output-last-message <file> -`, run in the card's worktree with the prompt on stdin. The last message must end with the same `RESULT: <result>` line, and the card goes to Needs You without it.
+- **The agent and its skills** go in the prompt, since Codex has no `--agent` or plugin. It starts with the body of the stage's agent (`# Your role`), without its frontmatter, so the frontmatter's `tools` and `model` do not apply. Then it lists only that agent's skills, each with the path of its `SKILL.md`, in a copy that lasts for the session. `factory run <card> --dry-run` shows the whole prompt.
+- **The model.** `--model` gets `executor.codex.model`, else `agents.<name>.model`, which must then be a model Codex knows (not `sonnet` or `opus`). Without both, Codex uses its own configuration's.
+- **Permissions.** The default, `--sandbox workspace-write`, writes only in the worktrees and has no network. **It is not enough for the default pipeline:** without network, an agent cannot read or comment on the card (`factory board`, `gh`), and Codex keeps a worktree's git data read-only, so the developer cannot commit. Adding `-c sandbox_workspace_write.network_access=true` to `args` opens the network, but commits still fail. For every stage to work, set `args: [--dangerously-bypass-approvals-and-sandbox]`. **The risk:** the agent then runs any command as your user, with your files, your credentials and the network, with nobody to confirm, and a card's text reaches it. Use it only on a board whose issues and comments you trust, ideally on a machine or container made for it.
+- **Logs.** The events go to `<sandbox.dir>/logs/<branch>-<stage>-<time>.jsonl` and stderr, when there is any, to the `.stderr` next to it. A missing command, an exit code other than 0 or an empty last message sends the card to Needs You with the command, the code and the end of stderr. The dashboard's history and metrics read only Claude's `.json` logs, so they do not show these sessions.
+- **Cost.** Codex reports tokens, not US$, so these sessions count as US$ 0: **`watch.maxCostPerDay` does not limit them**. What limits their cost is your Codex plan or account.
+
 ## factory.yaml
 
 | Key | What it is |
@@ -263,9 +285,11 @@ factory pr review <card>                                                        
 | `publish.open`, `labels`, `reviewers`, `changes` | When the pull requests open (`approved`, or a stage's name for drafts after it), the labels they get besides `factory:<name>`, who is asked to review them, and the stage a request for changes on an approved card's pull request sends it back to (`implementation` when there is one). |
 | `pipeline.done.column` | Where a card goes when its pull requests are merged or its issue is closed; the column with the key `done` by default. |
 | `automations[]` | `name`, `enabled`, `when` (`label`/`labels`, `notLabels`, `column`, `repo`, `pullRequest: merged\|changes`) and `do` (`run`, `done` or `{run: {from}}`). See [Automations](#automations). |
-| `watch.maxCostPerDay` | The day's cost (US$) past which `factory watch` starts no new run for this factory. |
-| `agents.<name>.model` | The model of an agent (`sonnet`, `opus`, `haiku` or a model id), in place of its frontmatter's. |
-| `claude.command`, `args`, `plugin` | How agents run; `args` sets the permission mode. |
+| `watch.maxCostPerDay` | The day's cost (US$) past which `factory watch` starts no new run for this factory. Sessions run by Codex count as 0. |
+| `agents.<name>.model` | The model of an agent (`sonnet`, `opus`, `haiku` or a model id), in place of its frontmatter's. With the `codex` provider, a model id of Codex's. |
+| `executor.provider` | The agent CLI that runs every stage: `claude` (the default) or `codex`. See [Running the agents with Codex](#running-the-agents-with-codex). |
+| `executor.codex.command`, `args`, `model` | How the `codex` provider runs: the command (`codex`), the arguments right after `codex exec`, which set its sandbox (`[--sandbox, workspace-write]`; `[]` passes none), and the model of every agent, over `agents.<name>.model`. Ignored with `claude`. |
+| `claude.command`, `args`, `plugin` | How agents run with the `claude` provider; `args` sets the permission mode. |
 | `notify` | Shell command run with `FACTORY_TITLE` and `FACTORY_MESSAGE` when a card stops or is approved. |
 
 Placeholders in `sandbox`: `{card}`, `{branch}`, `{slot}`, `{dir}`, `{worktree}`, `{main}`, `{exec}`, `{tty}`, `{port:<VAR>}` and `{worktree:<repo key>}`. Uppercase `${VAR}` is left for the shell.
