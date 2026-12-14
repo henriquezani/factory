@@ -111,6 +111,20 @@ func frontmatterName(content []byte) string {
 	return ""
 }
 
+// Body is an agent's file without its YAML frontmatter.
+func Body(content []byte) string {
+	text := strings.ReplaceAll(string(content), "\r\n", "\n")
+	rest, ok := strings.CutPrefix(text, "---\n")
+	if !ok {
+		return text
+	}
+	_, body, found := strings.Cut(rest, "\n---")
+	if !found {
+		return text
+	}
+	return strings.TrimLeft(body, "\n")
+}
+
 // WritePlugin writes a Claude Code plugin named name into dir with the
 // given agents and skills (name → the folder with its SKILL.md, copied with
 // its supporting files), so a session started with --plugin-dir dir can

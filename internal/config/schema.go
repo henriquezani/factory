@@ -17,6 +17,8 @@ func Schema() ([]byte, error) {
 	properties := schema["properties"].(map[string]any)
 	properties["schemaVersion"] = map[string]any{"const": SchemaVersion}
 	properties["name"] = map[string]any{"type": "string", "pattern": namePattern.String()}
+	executor := properties["executor"].(map[string]any)["properties"].(map[string]any)
+	executor["provider"] = map[string]any{"type": "string", "enum": Providers}
 	// Start and a stage's targets are also written as a plain stage name.
 	pipeline := properties["pipeline"].(map[string]any)["properties"].(map[string]any)
 	pipeline["start"] = map[string]any{"oneOf": []any{map[string]any{"type": "string"}, pipeline["start"]}}

@@ -21,7 +21,7 @@ internal/launch/      comandos da fábrica em sessão própria (Setsid), para o 
 internal/watch/       factory watch: as automações pelo estado de cada card, com fila e limite de custo
 internal/dashboard/   o painel: rotas, estado de cada fábrica, visão geral e inbox, respostas a gates e Needs You, novo card, esteira em grafo, definição, métricas, SSE, token e a página embutida (page.go)
 internal/dashboard/web/  a página: React + TypeScript + Tailwind com Vite, construída em web/dist/ (fora do git)
-internal/pipeline/    decide.go (onde o card retoma), run.go (a esteira e a interface Executor), claude.go (prompt e claude -p), publish.go (push e PR)
+internal/pipeline/    decide.go (onde o card retoma), run.go (a esteira e a interface Executor), claude.go (prompt e claude -p), codex.go (codex exec), publish.go (push e PR)
 agents/               analista, desenvolvedor, revisor e testador (padrões, embutidos)
 blueprints/           a esteira padrão (default.yaml), embutida, que uma fábrica estende
 skills/               as skills do plugin: run, new (escreve e abre um card) e setup (escreve uma definição)

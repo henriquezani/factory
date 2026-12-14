@@ -21,7 +21,8 @@ import (
 
 // Prompt is what an agent gets: the card, where to work, the factory's
 // commands, the project's context and the stage's instructions. The agent's
-// own file (agents/<name>.md) holds its role, the same for any project.
+// own file (agents/<name>.md) holds its role, the same for any project. With
+// the codex provider the skills stay out: codexPrompt lists them by path.
 func Prompt(cfg *config.Config, card config.Card, issue board.Issue, stage config.Stage, worktrees map[string]string, checks []sandbox.CheckResult, available []skills.Skill) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Card\n\n%s: issue %s, %q (%s).\n\n", card.Ref(), card.Issue(), issue.Title, issue.URL)
@@ -56,7 +57,7 @@ Never move the card, push, open a pull request or merge: the factory does that.
 	if stage.RunsChecks() {
 		b.WriteString(checksSection(checks))
 	}
-	if len(available) > 0 {
+	if len(available) > 0 && cfg.Executor.Provider != config.ProviderCodex {
 		fmt.Fprintf(&b, "\n# Skills of this factory\n\nUse them with the Skill tool when the work matches their description; the project's instructions above say when they apply.\n\n")
 		for _, skill := range available {
 			fmt.Fprintf(&b, "- `%s:%s`: %s\n", cfg.Claude.Plugin, skill.Name, skill.Description)
@@ -117,18 +118,11 @@ func ClaudeAgent(cfg *config.Config, logDir string) Executor {
 			"--agent", cfg.Claude.Plugin+":"+run.Stage.Agent,
 			"--plugin-dir", pluginDir,
 			"--output-format", "json")
-		for _, key := range slices.Sorted(maps.Keys(run.Worktrees)) {
-			if path := run.Worktrees[key]; path != run.Worktree {
-				args = append(args, "--add-dir", path)
-			}
-		}
+		args = append(args, addDirs(run)...)
 
 		cmd := exec.Command(cfg.Claude.Command, args...)
 		cmd.Dir = run.Worktree
-		cmd.Env = append(os.Environ(), "FACTORY_CONFIG="+cfg.Path)
-		if self, err := os.Executable(); err == nil {
-			cmd.Env = append(cmd.Env, "PATH="+filepath.Dir(self)+string(os.PathListSeparator)+os.Getenv("PATH"))
-		}
+		cmd.Env = sessionEnv(cfg)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
@@ -161,6 +155,28 @@ func ClaudeAgent(cfg *config.Config, logDir string) Executor {
 		}
 		return result, nil
 	})
+}
+
+// addDirs are the --add-dir flags of a session: the card's worktrees besides
+// the one it runs in.
+func addDirs(run AgentRun) []string {
+	var args []string
+	for _, key := range slices.Sorted(maps.Keys(run.Worktrees)) {
+		if path := run.Worktrees[key]; path != run.Worktree {
+			args = append(args, "--add-dir", path)
+		}
+	}
+	return args
+}
+
+// sessionEnv is the environment of a session: this factory's definition and
+// this binary first on PATH, for the factory commands of the prompt.
+func sessionEnv(cfg *config.Config) []string {
+	env := append(os.Environ(), "FACTORY_CONFIG="+cfg.Path)
+	if self, err := os.Executable(); err == nil {
+		env = append(env, "PATH="+filepath.Dir(self)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+	return env
 }
 
 // checksSection tells the agent what the factory's checks gave, so it

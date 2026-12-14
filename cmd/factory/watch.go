@@ -166,7 +166,7 @@ After=network-online.target
 ExecStart=%s watch
 Restart=on-failure
 RestartSec=30
-# gh, git, docker and claude must be on this PATH.
+# gh, git, docker and claude (or codex) must be on this PATH.
 Environment=PATH=%s
 
 [Install]

@@ -45,6 +45,9 @@ type Config struct {
 	Repos    []Repo   `yaml:"repos"`
 	Sandbox  Sandbox  `yaml:"sandbox"`
 	Pipeline Pipeline `yaml:"pipeline"`
+	// Executor says which agent CLI runs the stages; Claude is how the
+	// claude one runs.
+	Executor Executor `yaml:"executor"`
 	Claude   Claude   `yaml:"claude"`
 	// Publish is how the factory opens a card's pull requests.
 	Publish Publish `yaml:"publish"`
@@ -343,7 +346,33 @@ type AgentSettings struct {
 	Model string `yaml:"model"`
 }
 
-// Claude is how agents are run.
+// The agent CLIs that can run a stage.
+const (
+	ProviderClaude = "claude"
+	ProviderCodex  = "codex"
+)
+
+// Providers are the valid values of executor.provider.
+var Providers = []string{ProviderClaude, ProviderCodex}
+
+// Executor chooses the agent CLI that runs the stages.
+type Executor struct {
+	// Provider is claude (the default) or codex.
+	Provider string `yaml:"provider"`
+	// Codex is how the codex provider runs; ignored with another provider.
+	Codex Codex `yaml:"codex"`
+}
+
+// Codex is how agents are run with codex exec.
+type Codex struct {
+	Command string `yaml:"command"`
+	// Args come right after codex exec; they set the sandbox.
+	Args []string `yaml:"args"`
+	// Model is the model of every agent, over agents.<name>.model.
+	Model string `yaml:"model"`
+}
+
+// Claude is how agents are run with Claude Code.
 type Claude struct {
 	Command string   `yaml:"command"`
 	Args    []string `yaml:"args"`
@@ -539,6 +568,16 @@ func (c *Config) applyDefaults() {
 	if c.Pipeline.MaxRejections == 0 {
 		c.Pipeline.MaxRejections = 3
 	}
+	if c.Executor.Provider == "" {
+		c.Executor.Provider = ProviderClaude
+	}
+	if c.Executor.Codex.Command == "" {
+		c.Executor.Codex.Command = "codex"
+	}
+	// Uma lista vazia escrita no arquivo (args: []) é uma escolha, e fica.
+	if c.Executor.Codex.Args == nil {
+		c.Executor.Codex.Args = []string{"--sandbox", "workspace-write"}
+	}
 	if c.Claude.Command == "" {
 		c.Claude.Command = "claude"
 	}
@@ -592,6 +631,9 @@ func (c *Config) validate() error {
 	}
 	if c.Board.Owner == "" || c.Board.Project == 0 {
 		add("board.owner and board.project are required")
+	}
+	if !slices.Contains(Providers, c.Executor.Provider) {
+		add("executor.provider is one of %s, not %q", strings.Join(Providers, ", "), c.Executor.Provider)
 	}
 	if len(c.Repos) == 0 {
 		add("repos: at least one repository")
