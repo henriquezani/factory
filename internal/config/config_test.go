@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -129,6 +130,7 @@ func TestInvalidConfigsAreRefused(t *testing.T) {
 		{"repo check twice", `branch: "a-{n}"}`, `branch: "a-{n}", checks: [{name: lint, run: x}, {name: lint, run: y}]}`, `repos.a.checks: "lint" is declared twice`},
 		{"repo check repeats sandbox.checks", `branch: "a-{n}"}]`, `branch: "a-{n}", checks: [{name: lint, run: x}]}]` + "\nsandbox: {checks: [{name: lint, run: y}]}", `repos.a.checks: "lint" is declared twice`},
 		{"repo check repeats an option of sandbox.repo", `branch: "a-{n}"}]`, `branch: "a-{n}", checks: [{name: lint, run: x}]}]` + "\nsandbox: {repo: a, dir: /s, options: {o: {checks: [{name: lint, run: y}]}}}", `repos.a.checks: "lint" is declared twice`},
+		{"unknown executor", "name: app\n", "name: app\nexecutor: {provider: gemini}\n", `executor.provider is one of claude, codex, not "gemini"`},
 	}
 	for _, c := range cases {
 		if !strings.Contains(minimal, c.find) {
@@ -137,6 +139,30 @@ func TestInvalidConfigsAreRefused(t *testing.T) {
 		dir := writeFactory(t, strings.Replace(minimal, c.find, c.replace, 1))
 		if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: expected an error with %q, got %v", c.name, c.want, err)
+		}
+	}
+}
+
+func TestExecutor(t *testing.T) {
+	cases := []struct {
+		name, yaml string
+		want       Executor
+	}{
+		{"no executor", "", Executor{Provider: "claude", Codex: Codex{Command: "codex", Args: []string{"--sandbox", "workspace-write"}}}},
+		{"claude", "executor: {provider: claude}\n", Executor{Provider: "claude", Codex: Codex{Command: "codex", Args: []string{"--sandbox", "workspace-write"}}}},
+		{"codex", "executor: {provider: codex}\n", Executor{Provider: "codex", Codex: Codex{Command: "codex", Args: []string{"--sandbox", "workspace-write"}}}},
+		{"codex of its own", "executor: {provider: codex, codex: {command: /bin/cx, args: [--sandbox, read-only], model: m}}\n", Executor{Provider: "codex", Codex: Codex{Command: "/bin/cx", Args: []string{"--sandbox", "read-only"}, Model: "m"}}},
+		{"no args at all", "executor: {provider: codex, codex: {args: []}}\n", Executor{Provider: "codex", Codex: Codex{Command: "codex", Args: []string{}}}},
+		{"codex settings with claude", "executor: {codex: {model: m}}\n", Executor{Provider: "claude", Codex: Codex{Command: "codex", Args: []string{"--sandbox", "workspace-write"}, Model: "m"}}},
+	}
+	for _, c := range cases {
+		cfg, err := Load(writeFactory(t, c.yaml+minimal))
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if !reflect.DeepEqual(cfg.Executor, c.want) {
+			t.Errorf("%s: got %+v, want %+v", c.name, cfg.Executor, c.want)
 		}
 	}
 }
@@ -253,5 +279,15 @@ func TestSchema(t *testing.T) {
 	stages := properties["pipeline"].(map[string]any)["properties"].(map[string]any)["stages"].(map[string]any)
 	if stages["type"] != "array" {
 		t.Fatalf("stages: %v", stages)
+	}
+	executor := properties["executor"].(map[string]any)["properties"].(map[string]any)
+	if enum := executor["provider"].(map[string]any)["enum"]; !reflect.DeepEqual(enum, []any{"claude", "codex"}) {
+		t.Errorf("executor.provider: enum %v", enum)
+	}
+	codex := executor["codex"].(map[string]any)["properties"].(map[string]any)
+	for _, key := range []string{"command", "args", "model"} {
+		if _, ok := codex[key]; !ok {
+			t.Errorf("executor.codex has no %s: %v", key, codex)
+		}
 	}
 }
