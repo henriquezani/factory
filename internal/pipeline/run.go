@@ -477,7 +477,15 @@ func (r *Runner) dryRun(card config.Card, issue board.Issue, decision Decision) 
 	if err != nil {
 		return err
 	}
-	r.printf("  would move the card to %s and run %s:%s with this prompt:\n\n%s\n", r.Config.Column(stage.Column).Name, r.Config.Claude.Plugin, stage.Agent, Prompt(r.Config, card, issue, *stage, worktrees, nil, available))
+	session := r.Config.Claude.Plugin + ":" + stage.Agent
+	prompt := Prompt(r.Config, card, issue, *stage, worktrees, nil, available)
+	if r.Config.Executor.Provider == config.ProviderCodex {
+		session = stage.Agent + " with codex exec"
+		if prompt, err = codexPrompt(r.Config, stage.Agent, prompt, available); err != nil {
+			return err
+		}
+	}
+	r.printf("  would move the card to %s and run %s with this prompt:\n\n%s\n", r.Config.Column(stage.Column).Name, session, prompt)
 	return nil
 }
 

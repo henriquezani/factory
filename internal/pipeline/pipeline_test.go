@@ -319,6 +319,28 @@ func TestWaitingAndDryRunTouchNothing(t *testing.T) {
 	}
 }
 
+func TestDryRunShowsTheCodexPrompt(t *testing.T) {
+	b := &fakeBoard{comments: comments("spec")}
+	runner, stages, _ := newRunner(t, b)
+	runner.Config.Executor.Provider = config.ProviderCodex
+	runner.Skills = func(string) ([]skills.Skill, error) {
+		return []skills.Skill{{Name: "security", Description: "Security checklist.", Dir: "/skills/security"}}, nil
+	}
+	out := &bytes.Buffer{}
+	runner.Out = out
+	if err := runner.Run(card(t, runner.Config), Options{DryRun: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*stages) != 0 || len(b.moves) != 0 {
+		t.Fatalf("stages %v moves %v", *stages, b.moves)
+	}
+	for _, want := range []string{"run developer with codex exec", "# Your role\n\nYou are the developer", "/skills/security/SKILL.md", "# Card"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the dry run lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
 func TestPullRequestBodyClosesTheCard(t *testing.T) {
 	cfg := loadConfig(t)
 	c := card(t, cfg)
