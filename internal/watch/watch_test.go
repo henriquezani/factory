@@ -3,6 +3,7 @@ package watch
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -179,6 +180,33 @@ func TestApprovedCardsFollowTheirPullRequests(t *testing.T) {
 	w, _, _ := newWatcher(t, b, prs, fakeSlots{})
 	if got := started(w.Tick()); got != "merged:run shop-20, merged:run shop-22, changes:run shop-23" {
 		t.Fatalf("started %s", got)
+	}
+}
+
+func TestDoneCardsReleaseOnlySlotsWithConfirmedMerges(t *testing.T) {
+	b := &fakeBoard{}
+	slots := fakeSlots{}
+	for n := 1; n <= 5; n++ {
+		card := item(n, "Done")
+		card.State = "CLOSED"
+		b.items = append(b.items, card)
+		slots[n] = sandbox.Slot{Number: n, Branch: fmt.Sprintf("shop-%d", n)}
+	}
+	prs := fakePRs{
+		1: {{State: "MERGED"}, {State: "MERGED"}},
+		2: {{State: "MERGED"}, {State: "OPEN"}},
+		3: {{State: "CLOSED"}},
+		5: {{State: "MERGED"}},
+	}
+	w, launcher, _ := newWatcher(t, b, prs, slots)
+	launcher.busy = map[string]bool{"shop-5": true}
+	if got := started(w.Tick()); got != "merged:sandbox down shop-1" {
+		t.Fatalf("started %s", got)
+	}
+	delete(slots, 1)
+	delete(launcher.busy, "shop-1")
+	if got := w.Tick(); len(got) != 0 {
+		t.Fatalf("unexpected repeat: %+v", got)
 	}
 }
 

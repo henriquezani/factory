@@ -116,8 +116,8 @@ automations:
       when: { label: "factory:go", column: todo }   # labels/label, notLabels, column, repo
       do: run                                        # factory run <card>
     - name: merge
-      when: { pullRequest: merged }                  # an approved card whose pull requests are all merged, or closed
-      do: done                                       # factory run finishes it: Done and the sandbox down
+      when: { pullRequest: merged }                  # an approved card after merge or issue closure, or a merged card still holding a slot in Done
+      do: done                                       # move to Done and remove the sandbox, keeping uncommitted work safe
     - name: mudancas-no-pr
       when: { pullRequest: changes }                 # an approved card with /mudar or changes requested after the approval
       do: run                                        # or { run: { from: <stage> } }

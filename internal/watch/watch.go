@@ -182,7 +182,10 @@ func (w *Watcher) factory(f *Factory, machineUsed *int, machineLimit int) []Acti
 		if !ok {
 			continue
 		}
-		automation, ok := w.match(f, card, item, automations)
+		// GitHub can move a merged card to Done before the next tick.
+		done := cfg.Column(cfg.Pipeline.Done.Column)
+		inDone := done != nil && item.Column == done.Name
+		automation, ok := w.match(f, card, item, automations, inDone, slotted[card.Branch()])
 		if !ok {
 			continue
 		}
@@ -191,7 +194,10 @@ func (w *Watcher) factory(f *Factory, machineUsed *int, machineLimit int) []Acti
 			continue
 		}
 		args := []string{"run", card.Ref()}
-		if automation.Do.From != "" {
+		if inDone && automation.When.PullRequest == "merged" && automation.Do.Kind == "done" {
+			// Only remove the leftover sandbox. Never restart the pipeline.
+			args = []string{"sandbox", "down", card.Ref()}
+		} else if automation.Do.From != "" {
 			args = append(args, "--from", automation.Do.From)
 		}
 		needsSlot := automation.Do.Kind == "run" && cfg.Sandbox.Repo == card.Repo.Key && !slotted[card.Branch()]
@@ -237,7 +243,7 @@ func cardOf(cfg *config.Config, item board.Item) (config.Card, bool) {
 
 // match returns the first automation whose trigger holds for the card. The
 // pull requests are read only when the rest of a trigger holds.
-func (w *Watcher) match(f *Factory, card config.Card, item board.Item, automations []config.Automation) (config.Automation, bool) {
+func (w *Watcher) match(f *Factory, card config.Card, item board.Item, automations []config.Automation, inDone, hasSlot bool) (config.Automation, bool) {
 	cfg := f.Config
 	approved := ""
 	if column := cfg.Column(cfg.Pipeline.Approved.Column); column != nil {
@@ -263,10 +269,14 @@ func (w *Watcher) match(f *Factory, card config.Card, item board.Item, automatio
 				continue
 			}
 		case "merged":
-			if item.Column != approved {
+			if inDone {
+				if !hasSlot || automation.Do.Kind != "done" {
+					continue
+				}
+			} else if item.Column != approved {
 				continue
 			}
-			if item.State != "CLOSED" {
+			if inDone || item.State != "CLOSED" {
 				prs, err := f.PRs.PullRequests(card)
 				if err != nil || len(prs) == 0 || slices.ContainsFunc(prs, func(pr pipeline.PullRequest) bool { return pr.State != "MERGED" }) {
 					continue
